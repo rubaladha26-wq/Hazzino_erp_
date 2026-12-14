@@ -1,0 +1,464 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  HR_MANAGER
+  EMPLOYEE
+}
+
+enum TaskStatus {
+  BACKLOG
+  TODO
+  IN_PROGRESS
+  REVIEW_QA
+  DONE
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum LeaveCategory {
+  CASUAL
+  SICK
+  EARNED
+  COMP_OFF
+  UNPAID
+}
+
+enum LeaveDuration {
+  FULL_DAY
+  HALF_DAY
+  MULTI_DAY
+}
+
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum ChannelType {
+  WORKSPACE
+  ANNOUNCEMENT
+  DM
+}
+
+model User {
+  id                String   @id @default(uuid())
+  employeeId        String   @unique
+  fullName          String
+  email             String   @unique
+  passwordHash      String
+  department        String
+  designation       String
+  joinDate          DateTime
+  role              Role     @default(EMPLOYEE)
+  skillsJson        String   @default("[]")
+  mustResetPassword Boolean  @default(true)
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+
+  sessions        Session[]
+  workspaces      WorkspaceMember[]
+  assignedTasks   TaskAssignee[]
+  timeLogs        TimeLog[]
+  comments        TaskComment[]
+  leaveRequests   LeaveRequest[]
+  leaveBalances   LeaveBalance[]
+  handovers       TaskHandover[]
+  messages        Message[]
+  todos           PersonalTodo[]
+  notes           Note[]
+  dsrs            DailyStatusReport[]
+  attendanceLogs  AttendanceLog[]
+  assets          ITAsset[]
+  documents       EmployeeDocument[]
+  notifications   Notification[]
+  payslips        Payslip[]
+}
+
+model Session {
+  id        String   @id @default(uuid())
+  userId    String
+  tokenJti  String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  actorId   String
+  action    String
+  entity    String
+  entityId  String
+  metaJson  String?
+  createdAt DateTime @default(now())
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  title     String
+  body      String
+  type      String   @default("INFO")
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Workspace {
+  id          String             @id @default(uuid())
+  name        String
+  description String?
+  createdAt   DateTime           @default(now())
+  members     WorkspaceMember[]
+  tasks       Task[]
+  channels    Channel[]
+  notes       Note[]
+  shareTokens ClientShareToken[]
+}
+
+model WorkspaceMember {
+  id            String    @id @default(uuid())
+  workspaceId   String
+  userId        String
+  isCoordinator Boolean   @default(false)
+  workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+}
+
+model Task {
+  id             String           @id @default(uuid())
+  workspaceId    String
+  title          String
+  description    String?
+  status         TaskStatus       @default(BACKLOG)
+  priority       Priority         @default(LOW)
+  isOverdue      Boolean          @default(false)
+  estimatedHours Float            @default(0)
+  dueDate        DateTime?
+  attachmentsJson String          @default("[]")
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  workspace      Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  assignees      TaskAssignee[]
+  subtasks       Subtask[]
+  blockedBy      TaskDependency[] @relation("BlockedTask")
+  blocking       TaskDependency[] @relation("BlockingTask")
+  timeLogs       TimeLog[]
+  comments       TaskComment[]
+  handovers      TaskHandover[]
+}
+
+model TaskAssignee {
+  taskId String
+  userId String
+  task   Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, userId])
+}
+
+model Subtask {
+  id     String  @id @default(uuid())
+  taskId String
+  title  String
+  isDone Boolean @default(false)
+  task   Task    @relation(fields: [taskId], references: [id], onDelete: Cascade)
+}
+
+model TaskDependency {
+  taskId      String
+  blockedById String
+  task        Task   @relation("BlockedTask", fields: [taskId], references: [id], onDelete: Cascade)
+  blockedBy   Task   @relation("BlockingTask", fields: [blockedById], references: [id], onDelete: Cascade)
+
+  @@id([taskId, blockedById])
+}
+
+model TimeLog {
+  id              String    @id @default(uuid())
+  taskId          String
+  userId          String
+  startedAt       DateTime  @default(now())
+  endedAt         DateTime?
+  durationMinutes Int       @default(0)
+  task            Task      @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model TaskComment {
+  id           String   @id @default(uuid())
+  taskId       String
+  authorId     String
+  body         String
+  mentionsJson String   @default("[]")
+  createdAt    DateTime @default(now())
+  task         Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  author       User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+}
+
+model LeavePolicy {
+  id                String        @id @default(uuid())
+  category          LeaveCategory @unique
+  annualQuota       Float
+  carryForwardLimit Float         @default(0)
+}
+
+model Holiday {
+  id   String   @id @default(uuid())
+  name String
+  date DateTime @unique
+}
+
+model LeaveBalance {
+  id          String        @id @default(uuid())
+  userId      String
+  category    LeaveCategory
+  year        Int
+  allocated   Float
+  carriedOver Float         @default(0)
+  used        Float         @default(0)
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, category, year])
+}
+
+model LeaveRequest {
+  id           String         @id @default(uuid())
+  userId       String
+  category     LeaveCategory
+  durationType LeaveDuration
+  startDate    DateTime
+  endDate      DateTime
+  reason       String
+  status       LeaveStatus    @default(PENDING)
+  remarks      String?
+  reviewedById String?
+  createdAt    DateTime       @default(now())
+  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  handovers    TaskHandover[]
+}
+
+model TaskHandover {
+  id             String       @id @default(uuid())
+  leaveRequestId String
+  taskId         String
+  backupUserId   String
+  leaveRequest   LeaveRequest @relation(fields: [leaveRequestId], references: [id], onDelete: Cascade)
+  task           Task         @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  backupUser     User         @relation(fields: [backupUserId], references: [id], onDelete: Cascade)
+}
+
+model AttendanceLog {
+  id        String    @id @default(uuid())
+  userId    String
+  date      DateTime
+  checkIn   DateTime  @default(now())
+  checkOut  DateTime?
+  status    String    @default("PRESENT")
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, date])
+}
+
+model Channel {
+  id          String      @id @default(uuid())
+  type        ChannelType
+  name        String?
+  workspaceId String?
+  dmKey       String?     @unique
+  workspace   Workspace?  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  messages    Message[]
+}
+
+model Message {
+  id              String   @id @default(uuid())
+  channelId       String
+  senderId        String
+  content         String
+  codeSnippet     String?
+  fileUrl         String?
+  convertedTaskId String?
+  isBot           Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  channel         Channel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  sender          User     @relation(fields: [senderId], references: [id], onDelete: Cascade)
+}
+
+model Meeting {
+  id                 String   @id @default(uuid())
+  title              String
+  agenda             String?
+  startTime          DateTime
+  endTime            DateTime
+  recurrenceRule     String?
+  meetingLink        String?
+  momContent         String?
+  organizerId        String
+  participantIdsJson String   @default("[]")
+  createdAt          DateTime @default(now())
+}
+
+model PersonalTodo {
+  id             String    @id @default(uuid())
+  userId         String
+  title          String
+  dueAt          DateTime?
+  isDone         Boolean   @default(false)
+  promotedTaskId String?
+  createdAt      DateTime  @default(now())
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Note {
+  id             String     @id @default(uuid())
+  authorId       String
+  workspaceId    String?
+  title          String
+  content        String
+  isPublicToWiki Boolean    @default(false)
+  updatedAt      DateTime   @updatedAt
+  createdAt      DateTime   @default(now())
+  author         User       @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  workspace      Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+}
+
+model DailyStatusReport {
+  id          String   @id @default(uuid())
+  userId      String
+  date        DateTime
+  completed   String
+  ongoing     String
+  blockers    String?
+  submittedAt DateTime @default(now())
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, date])
+}
+
+model ClientShareToken {
+  id          String    @id @default(uuid())
+  workspaceId String
+  token       String    @unique
+  expiresAt   DateTime?
+  createdAt   DateTime  @default(now())
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+}
+
+model ITAsset {
+  id           String   @id @default(uuid())
+  userId       String?
+  assetType    String
+  name         String
+  serialNumber String   @unique
+  assignedAt   DateTime @default(now())
+  user         User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+}
+
+model EmployeeDocument {
+  id         String   @id @default(uuid())
+  userId     String
+  docType    String
+  title      String
+  fileUrl    String
+  uploadedAt DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Payslip {
+  id          String   @id @default(uuid())
+  userId      String
+  month       String   // e.g. "2026-12"
+  basicPay    Float
+  allowances  Float    @default(0)
+  deductions  Float    @default(0)
+  netPay      Float
+  status      String   @default("DRAFT") // DRAFT | PAID
+  paidAt      DateTime?
+  createdAt   DateTime @default(now())
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model ClientContract {
+  id            String    @id @default(uuid())
+  title         String
+  clientName    String
+  clientEmail   String?
+  contractValue Float     @default(0)
+  startDate     DateTime
+  endDate       DateTime?
+  status        String    @default("ACTIVE") // DRAFT | ACTIVE | COMPLETED | TERMINATED
+  documentUrl   String?
+  notes         String?
+  createdAt     DateTime  @default(now())
+}
+
+model Expense {
+  id          String   @id @default(uuid())
+  title       String
+  category    String   // Software | Travel | Hardware | Office | Payroll
+  amount      Float
+  expenseDate DateTime @default(now())
+  status      String   @default("PENDING") // PENDING | APPROVED | REJECTED
+  notes       String?
+  createdById String
+  createdAt   DateTime @default(now())
+}
+
+model EstimateInvoice {
+  id          String    @id @default(uuid())
+  docType     String    // ESTIMATE | INVOICE
+  number      String    @unique
+  clientName  String
+  clientEmail String?
+  subtotal    Float
+  taxAmount   Float     @default(0)
+  totalAmount Float
+  dueDate     DateTime?
+  status      String    @default("DRAFT") // DRAFT | SENT | PAID | OVERDUE
+  itemsJson   String    @default("[]")
+  createdAt   DateTime  @default(now())
+  payments    Payment[]
+}
+
+model Payment {
+  id          String           @id @default(uuid())
+  invoiceId   String?
+  payerName   String
+  amount      Float
+  method      String           // BANK_TRANSFER | UPI | CARD | CASH
+  referenceNo String?
+  paidAt      DateTime         @default(now())
+  status      String           @default("COMPLETED") // COMPLETED | PENDING | FAILED
+  invoice     EstimateInvoice? @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+}
+
+model SystemSetting {
+  key       String   @id
+  category  String   // EMAIL | LANGUAGE | MEDIA | TEMPLATES | SYSTEM | SMS
+  valueJson String
+  updatedAt DateTime @updatedAt
+}
+
+model Tag {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  color       String   @default("#4f46e5")
+  isFavourite Boolean  @default(false)
+  createdAt   DateTime @default(now())
+}
